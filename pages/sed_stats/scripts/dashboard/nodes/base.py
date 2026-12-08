@@ -32,6 +32,7 @@ SELECT = "select"
 CHECKBOX = "checkbox"
 NUMBER = "number"
 TEXT = "text"                  # a short piece of free text
+COLOR = "color"                # a colour, chosen with the browser's colour picker; "#rrggbb"
 DIMENSIONS = "dimensions"      # several columns of the input table
 DIMENSION = "dimension"        # one column
 SAMPLES = "samples"            # several samples of the input
@@ -67,7 +68,8 @@ class Field:
             the picker opens on the first column that has one, and on `nth` if none does
         when: `(opts) -> bool`; the field is shown only while it holds, so a
             bivariate-only option disappears in univariate mode
-        page: DATA_PAGE for choosing what goes in, OPTIONS_PAGE for how
+        page: DATA_PAGE for choosing what goes in, OPTIONS_PAGE for how; any other name makes a page
+            of its own, after those
     """
     key: str
     label: str
@@ -95,6 +97,7 @@ class Context:
     numeric: set = field(default_factory=set)
     samples: list = field(default_factory=list)
     dates: set = field(default_factory=set)
+    wired: set = field(default_factory=set)      # names of the ports that have a source connected
 
 
 def context_of(data_type, batch):
@@ -131,6 +134,10 @@ def _plain(label):
     """A label in running text: ordinary words lowercased, symbols and acronyms left alone
     (so "Baseline δ¹⁵N (‰)" does not become "δ¹⁵n")."""
     return " ".join(w.lower() if w == w.capitalize() else w for w in label.split())
+
+
+# Graphs that draw no plot, so have nothing to style (no Style… button)
+UNSTYLED = {"table_view", "matrix_table"}
 
 
 class Node:

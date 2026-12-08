@@ -119,11 +119,11 @@ def _run_thiem(inputs, opts):
     cone_wells = Points(f"Distance from the well ({length})", f"Drawdown ({length})",
                         [("Pumping well", [well], [s_w])]
                         + ([("Monitoring wells", list(monitors), [s_at(r) for r in monitors])] if monitors else []),
-                        name="Wells", meta={"order": order})
+                        name="Wells", meta={"order": order, "by_group": True})
     plan_wells = Points(f"Distance east of the well ({length})", f"Distance north of the well ({length})",
                         [("Pumping well", [0.0], [0.0])]
                         + ([("Monitoring wells", list(monitors), [0.0] * len(monitors))] if monitors else []),
-                        name="Wells", meta={"order": order},
+                        name="Wells", meta={"order": order, "by_group": True},
                         note="Monitoring wells are drawn along the east axis; only their distance matters.")
 
     notes = [f"Thiem equation for a confined aquifer, steady flow: s = {thiem.FACTOR[units]:.4g}·Q·log₁₀(R/r)/(K·b)"

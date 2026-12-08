@@ -26,8 +26,8 @@ DATA = "data"
 UNI, BI = "uni", "bi"
 
 
-def step(step_id, node, options=None, expose=(), inputs=None, when=None):
-    return ToolStep(step_id, node, dict(options or {}), expose, dict(inputs or {}), when)
+def step(step_id, node, options=None, expose=(), inputs=None, when=None, each=""):
+    return ToolStep(step_id, node, dict(options or {}), expose, dict(inputs or {}), when, each)
 
 
 def table_in(port="table"):
@@ -312,12 +312,22 @@ SCATTERPLOT = ToolDef(
             ParamSpec("x_dimension", source="grains.x_dimension"),
             ParamSpec("dimensions", source="grains.dimensions", label="Y dimensions"),
             ParamSpec("layout", source="plot.layout"),
-            ParamSpec("color_by_sample", source="plot.color_by_sample"),
-            ParamSpec("point_size", source="plot.point_size")],
+            ParamSpec("color_by_sample", default=True, label="Colour by sample",
+                      field={"kind": "checkbox"})],
     steps=[step("grains", "points", {}, ["samples", "x_dimension", "dimensions"],
                 table_in()),
-           step("plot", "scatter", {}, ["layout", "color_by_sample", "point_size"],
+           step("plot", "scatter", {}, ["layout", "color_by_sample"],
                 {"series": ["grains"]})])
+
+SAMPLE_POINTS = ToolDef(
+    "sample_points", "Samples to point groups", "Distributions",
+    "One Points block for each chosen sample, each titled with the sample's name. A Scatterplot draws "
+    "each input as one item, with a colour and a legend entry of its own, so wiring these in gives "
+    "every sample its own style and legend entry, which can then be styled one by one.",
+    params=[ParamSpec("samples", source="points.samples"),
+            ParamSpec("x_dimension", source="points.x_dimension"),
+            ParamSpec("dimensions", source="points.dimensions", label="Y dimensions")],
+    steps=[step("points", "points", {}, ["x_dimension", "dimensions"], table_in(), each="samples")])
 
 TERNARY = ToolDef(
     "ternary", "Ternary", "Multivariate",
@@ -433,11 +443,10 @@ ISOTOPIC_NICHE = ToolDef(
             ParamSpec("dimensions", source="grains.dimensions", label="y (δ¹⁵N)"),
             ParamSpec("shape", source="niche.shape"),
             ParamSpec("level", source="niche.level"),
-            ParamSpec("layout", source="plot.layout"),
-            ParamSpec("point_size", source="plot.point_size")],
+            ParamSpec("layout", source="plot.layout")],
     steps=[step("grains", "points", {}, ["samples", "x_dimension", "dimensions"], table_in()),
            step("niche", "niche", {}, ["shape", "level"], {"points": ["grains"]}),
-           step("plot", "scatter", {"color_by_sample": True}, ["layout", "point_size"],
+           step("plot", "scatter", {"color_by_sample": True}, ["layout"],
                 {"series": ["grains", "niche"]})])
 
 WATER_LINE = ToolDef(
@@ -457,13 +466,12 @@ WATER_LINE = ToolDef(
             ParamSpec("reference", source="fit.reference", default="gmwl"),
             ParamSpec("ref_slope", source="fit.ref_slope"),
             ParamSpec("ref_intercept", source="fit.ref_intercept"),
-            ParamSpec("layout", source="plot.layout"),
-            ParamSpec("point_size", source="plot.point_size")],
+            ParamSpec("layout", source="plot.layout")],
     steps=[step("grains", "points", {}, ["samples", "x_dimension", "dimensions", "use_weight", "weight"],
                 table_in()),
            step("fit", "fit_line", {}, ["scope", "method", "reference", "ref_slope",
                                        "ref_intercept"], {"points": ["grains"]}),
-           step("plot", "scatter", {"color_by_sample": True}, ["layout", "point_size"],
+           step("plot", "scatter", {"color_by_sample": True}, ["layout"],
                 {"series": ["grains", "fit"]})])
 
 ISOTOPE_MIXING = ToolDef(
@@ -590,14 +598,13 @@ HJULSTROM = ToolDef(
                       field={"kind": "samples", "unchecked": True}),
             ParamSpec("x_dimension", source="grains.x_dimension", label="Grain size column"),
             ParamSpec("y_dimension", source="fields.y_dimension", label="Velocity column (the fields)"),
-            ParamSpec("dimensions", source="grains.dimensions", label="Velocity column (your samples)"),
-            ParamSpec("point_size", source="plot.point_size")],
+            ParamSpec("dimensions", source="grains.dimensions", label="Velocity column (your samples)")],
     steps=[step("fields", "table_outlines", {"shape": "closed", "fill": True},
                 {"samples": "diagram", "x_dimension": "x_dimension", "y_dimension": "y_dimension"},
                 table_in()),
            step("grains", "points", {}, ["samples", "x_dimension", "dimensions"], table_in()),
            step("plot", "scatter", {"layout": "overlay", "color_by_sample": True,
-                                    "x_scale": "log", "y_scale": "log"}, ["point_size"],
+                                    "x_scale": "log", "y_scale": "log"}, [],
                 {"series": ["fields", "grains"]})])
 
 JULIAN_DATE = ToolDef(
@@ -639,12 +646,11 @@ DUAL_ISOTOPE = ToolDef(
                       hint="Choose None for the points alone"),
             ParamSpec("ref_slope", source="line.ref_slope"),
             ParamSpec("ref_intercept", source="line.ref_intercept"),
-            ParamSpec("layout", source="plot.layout"),
-            ParamSpec("point_size", source="plot.point_size")],
+            ParamSpec("layout", source="plot.layout")],
     steps=[step("grains", "points", {}, ["samples", "x_dimension", "dimensions"], table_in()),
            step("line", "fit_line", {"scope": "none"}, ["reference", "ref_slope", "ref_intercept"],
                 {"points": ["grains"]}, when={"reference": ["gmwl", "custom"]}),
-           step("plot", "scatter", {"color_by_sample": True}, ["layout", "point_size"],
+           step("plot", "scatter", {"color_by_sample": True}, ["layout"],
                 {"series": ["grains", "line"]})])
 
 ISOTOPE_BOXPLOT = ToolDef(
@@ -721,7 +727,7 @@ THIEM_DRAWDOWN = ToolDef(
                 [], {"series": ["thiem.contours", "thiem.plan_wells"]}),
            step("summary", "table_view", {}, [], {"table": ["thiem.summary"]})])
 
-BUILTIN_TOOLS = [FILTER_GRAINS, TRANSFORM_COLUMN, RATIO_COLUMN, JULIAN_DATE, VIEW_TABLE, DISTRIBUTIONS, DENSITY_CONTOURS, COMPARISON_MATRICES, MDS, SAMPLE_PCA,
+BUILTIN_TOOLS = [FILTER_GRAINS, TRANSFORM_COLUMN, RATIO_COLUMN, JULIAN_DATE, VIEW_TABLE, DISTRIBUTIONS, DENSITY_CONTOURS, COMPARISON_MATRICES, MDS, SAMPLE_PCA, SAMPLE_POINTS,
                  MIXTURE, UNMIX_PC1, NMF_SOURCES, SCATTERPLOT, TERNARY, GRAIN_PCA,
                  CONVERT_OXYGEN, DEUTERIUM_EXCESS, ATOMIC_CN, LIPID_CORRECTION, TROPHIC_POSITION,
                  CARBONATE_TEMPERATURE, ISOTOPIC_NICHE, WATER_LINE, ISOTOPE_MIXING,

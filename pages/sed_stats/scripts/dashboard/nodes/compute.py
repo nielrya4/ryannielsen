@@ -29,7 +29,7 @@ from ..dataset import sample_names
 from ..distributions import compute_lines
 from ..mixture import unmix_lines, unmix_raster
 from ..nmf_sources import factorize_lines, sources_as_lines, weights_matrix
-from ..outputs import aligned
+from ..outputs import aligned, pooled
 from ..pca_axes import run_axes
 from ..sample_pca import NO_COLOR, color_groups, fit_sample_pca
 from ..scatter import points_from_table
@@ -183,12 +183,38 @@ def _weights_for(points, rows, sample_col, x_dimension, dimension, weight_column
     return points
 
 
+def _extras_for(points, rows, sample_col, x_dimension, dimension, columns, samples):
+    """
+    Attach the values of `columns` to `points` as its `extras`, one for each point, in the same order.
+
+    Read from the rows the points were made from (those with both coordinates); a missing or
+    non-numeric value is None, which a colour map leaves uncoloured.
+    """
+    from ..table_ops import number_of
+    chosen = set(samples) if samples is not None else None
+    found = {column: {} for column in columns}
+    for row in rows:
+        sample = str(row.get(sample_col, "") or "").strip()
+        if not sample or (chosen is not None and sample not in chosen):
+            continue
+        if row.get(x_dimension, "") in ("", None) or row.get(dimension, "") in ("", None):
+            continue
+        for column in columns:
+            found[column].setdefault(sample, []).append(number_of(row.get(column)))
+    points.extras = found
+    return points
+
+
 def _run_points(inputs, opts):
     rows, sample_col = table_of(inputs, "table")
     weight = opts.get("weight") if opts.get("use_weight") else None
+    carried = [c for c in (opts.get("extras") or []) if c not in (opts.get("x_dimension"),)]
 
     def make(dimension):
         made = points_from_table(rows, sample_col, opts.get("x_dimension"), dimension, opts)
+        if carried:
+            _extras_for(made, rows, sample_col, opts.get("x_dimension"), dimension,
+                        [c for c in carried if c != dimension], opts.get("samples"))
         if weight:
             _weights_for(made, rows, sample_col, opts.get("x_dimension"), dimension, weight,
                          opts.get("samples"))
@@ -217,6 +243,9 @@ points = Node(
         Field("dimensions", "Y dimensions", DIMENSIONS, numeric_only=True,
               page=DATA_PAGE,
               hint="Each becomes its own set of points against the x dimension"),
+        Field("extras", "Other values", DIMENSIONS, numeric_only=True, page=DATA_PAGE,
+              hint="Columns each point carries besides x and y (a depth, a date's year, an amount). A "
+                   "graph can colour the points by one of them with a colour map"),
         Field("use_weight", "Weight each point", CHECKBOX, page=DATA_PAGE,
               hint="Give each point an amount (precipitation depth, say) for a weighted fit "
                    "in Fit a line; the plot itself is unchanged"),
@@ -225,14 +254,15 @@ points = Node(
     ],
     _run_points, _validate_points,
     description="Lifts two columns into points, one per grain, grouped by "
-                "sample. Draw them with a Scatterplot.")
+                "sample, each able to carry other values too (to colour by). Draw them with a Scatterplot.")
 
 
 # ------------------------------------------------------------------------ Hull
 
 def _run_hull(inputs, opts):
     batch = []
-    for points in inputs["points"][0]:
+    for group in aligned(inputs["points"]):
+        points = pooled(group)
         shapes = []
         for name, xs, ys in points.groups:
             outline = convex_hull(xs, ys)
@@ -252,7 +282,9 @@ def _run_hull(inputs, opts):
 
 hull = Node(
     "hull", "Convex hull", "Describe",
-    [Port("points", (POINTS,), "Points")], POLYGON, [], _run_hull,
+    [Port("points", (POINTS,), "Points", multiple=True,
+          hint="Add more inputs to outline their points together: groups with the same name are joined")],
+    POLYGON, [], _run_hull,
     description="Outlines each group of points — each sample's grains — with "
                 "the smallest convex shape that holds them all. Draw it over "
                 "the points by giving a Scatterplot both as inputs, or over a "

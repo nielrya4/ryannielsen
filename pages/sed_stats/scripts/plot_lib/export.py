@@ -12,12 +12,13 @@ def safe_filename(name, fallback="chart"):
     return cleaned or fallback
 
 
-async def charts_to_zip(named_charts):
+async def charts_to_zip(named_charts, png=False):
     """
-    Zip several plots' SVGs into one archive.
+    Zip several plots' SVGs (or high-resolution PNGs) into one archive.
 
     Args:
         named_charts: [(name, PlotlyChart), ...]
+        png: PNG files in place of SVG
 
     Returns:
         bytes of the .zip
@@ -33,7 +34,10 @@ async def charts_to_zip(named_charts):
                 filename = f"{base}_{index}"
                 index += 1
             used.add(filename)
-            archive.writestr(f"{filename}.svg", await chart.to_svg())
+            if png:
+                archive.writestr(f"{filename}.png", await chart.to_png())
+            else:
+                archive.writestr(f"{filename}.svg", await chart.to_svg())
     return buffer.getvalue()
 
 

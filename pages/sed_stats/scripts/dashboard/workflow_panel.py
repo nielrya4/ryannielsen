@@ -112,6 +112,8 @@ class WorkflowPanel:
         self._save_tool = None
         self._manage_tools = None
         self._pending_pos = None    # where a block dropped on the canvas should land
+        self._pending_wire = None   # (step, port) the next block added should feed, when it was made by
+                                    # dragging a wire back from that input
 
         self._toolbar = Toolbar(toolbar_style=dict(TOOLBAR_STYLE),
                                 menu_item_style=dict(MENU_STYLE))
@@ -233,15 +235,17 @@ class WorkflowPanel:
         current = str(self._summary._dom_element.textContent or "").strip()
         self._summary.set_text(f"{current} {text}".strip())
 
-    def open_node(self, key, step=None, at=None, preset=None):
+    def open_node(self, key, step=None, at=None, preset=None, wire_to=None):
         """
         Open the dialog to add a `key` step, or to edit `step`.
 
         `at` is where on the canvas the new step should be drawn, when it was
         dropped there; `preset` is a source to wire into the new step's first
-        port that can read it, when the step was made by dragging a wire out.
+        port that can read it, when the step was made by dragging a wire out; `wire_to` is a
+        (step, port) the new step should feed, when it was made by dragging a wire back from an input.
         """
         self._pending_pos = at
+        self._pending_wire = wire_to
         if key not in self._dialogs:
             self._dialogs[key] = NodeDialog(NODES[key])
         self._dialogs[key].open(_DialogContext(self), step=step, preset=preset)
@@ -266,6 +270,9 @@ class WorkflowPanel:
         """
         tool = self.registry.get(key)
         planned = instantiate(tool, opts)
+        if not planned:
+            self._summary.set_text("Nothing to add: choose at least one sample.")
+            return {}
         source = inputs.get("table", [None])[0]       # None for a tool that takes no table
         group = self.workflow.new_group(key, opts.get("title") or tool.label)
         made, depth = {}, {}
@@ -279,7 +286,7 @@ class WorkflowPanel:
             wired = {port: [actual(s) for s in sources]
                      for port, sources in step.inputs.items()}
             added = self.workflow.add(step.node, step.options, wired,
-                                      NODES[step.node].label, group=group)
+                                      step.title or NODES[step.node].label, group=group)
             made[step.id] = added.id
             depth[step.id] = 1 + max(
                 (depth[s.partition(".")[0]] for sources in step.inputs.values()
@@ -559,6 +566,8 @@ class WorkflowPanel:
                 self.show_message(key)
             elif action == "download" and output is not None:
                 asyncio.ensure_future(self._output_viewer().download(output, title))
+            elif action == "download_png" and output is not None:
+                asyncio.ensure_future(self._output_viewer().download(output, title, png=True))
             elif action == "save" and output is not None:
                 asyncio.ensure_future(self._output_viewer().save(output, title))
             elif action == "to_sheet":
@@ -662,6 +671,13 @@ class WorkflowPanel:
         if self._pending_pos:
             self.workflow.set_position(step.id, *self._pending_pos)
         self._pending_pos = None
+        wire, self._pending_wire = self._pending_wire, None
+        if wire:
+            try:
+                self.workflow.connect(self._specs, step.id, *wire)
+                self._stale([wire[0]] + self.workflow.dependents(wire[0]))
+            except (ValueError, KeyError) as error:
+                self._summary.set_text(f"Added, but not connected: {error}")
         self._status.pop(step.id, None)
         self._changed()
         return step

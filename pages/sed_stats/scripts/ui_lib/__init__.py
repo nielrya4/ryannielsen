@@ -16,9 +16,15 @@ from .wizard import Wizard, WizardPanel
 from .fields import CheckboxGroup, labeled, set_select_options
 from .ribbon import Ribbon
 from .toolbar import Toolbar
+from .sortable import handle, make_board, make_sortable, moved, placed
 from .overlay import LoadingOverlay, next_frame
 
 __all__ = [
+    'handle',
+    'make_board',
+    'make_sortable',
+    'placed',
+    'moved',
     'TabView',
     'TabItem',
     'Wizard',

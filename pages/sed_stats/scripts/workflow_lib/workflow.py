@@ -84,6 +84,40 @@ class Step:
         return document
 
 
+STYLE_SETTINGS = ("colors", "color", "names", "colormap", "reverse", "value_of", "size", "opacity", "symbol",
+                  "width", "dash", "fill_opacity")
+
+
+def _fold_styles(steps):
+    """
+    Turn the Style steps of an older workflow into the style set on each graph.
+
+    A Style used to be a block wired into a graph's Style input; a graph now keeps its own rules in
+    its options["style"] (set with its Style… button). Each Style step becomes a rule on every graph
+    it was wired to, for what it was limited to (the series of the steps wired to its "Apply only to",
+    else its kind of part, else everything), and the Style steps go.
+    """
+    styles = {s.id: s for s in steps if s.tool == "style"}
+    if not styles and not any("style" in s.inputs for s in steps):
+        return steps
+    kept = []
+    for step in steps:
+        if step.tool == "style":
+            continue
+        for style_id in step.inputs.pop("style", None) or []:
+            style = styles.get(style_id)
+            if style is None:
+                continue
+            rule = {key: style.options[key] for key in STYLE_SETTINGS if key in style.options}
+            kind = style.options.get("kinds")
+            keys = ([f"step:{source}" for source in style.inputs.get("only") or []]
+                    or [kind if kind in ("points", "lines", "outlines") else "all"])
+            for key in keys:
+                step.options.setdefault("style", {})[key] = dict(rule)
+        kept.append(step)
+    return kept
+
+
 def _clean_inputs(inputs):
     """A port -> [ids] dict, whatever sloppy shape it was given in."""
     if inputs is None:
@@ -393,7 +427,7 @@ class Workflow:
         if new_source == DATA:
             return
         source = self.get(step_of(new_source))
-        if source.id == step.id or step.id in self.dependents(source.id) \
+        if source.id == step.id or source.id in self.dependents(step.id) \
                 or self.index_of(source.id) > self.index_of(step.id):
             raise WorkflowError(
                 f"A step cannot read '{new_source}': it comes later or reads this step.")
@@ -454,6 +488,7 @@ class Workflow:
             steps.append(Step(raw["id"], raw["tool"], dict(raw["options"]),
                               _clean_inputs(raw.get("inputs")),
                               str(raw.get("title") or ""), str(raw.get("group") or "")))
+        steps = _fold_styles(steps)
         if len({s.id for s in steps}) != len(steps):
             raise WorkflowError("Step ids must be unique.")
         if not cls._ordered(steps):

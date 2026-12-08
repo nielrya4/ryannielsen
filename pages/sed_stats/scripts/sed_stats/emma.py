@@ -91,6 +91,25 @@ def check_shape(k, m):
             "feasible mixes with Mixing solutions instead.")
 
 
+def check_independent(sources):
+    """
+    Raise ValueError unless the end members are affinely independent in the tracers, so that the
+    mass balance has one answer. Tracers that are combinations of each other (d-excess is
+    delta-2H minus 8 times delta-18O) add no equation: four end members in those three tracers
+    lie in a plane and their shares cannot be told apart.
+    """
+    s = np.asarray(sources, dtype=float)
+    centred = (s - s[0]) / _scales(s)
+    rank = int(np.linalg.matrix_rank(centred, tol=1e-8 * max(1.0, float(np.abs(centred).max()))))
+    if rank < s.shape[0] - 1:
+        raise ValueError(
+            f"The {s.shape[0]} end members are not independent in these {s.shape[1]} tracers: they "
+            f"fix only {rank} independent direction{'s' if rank != 1 else ''}, and {s.shape[0] - 1} are "
+            "needed to tell their shares apart. A tracer that is made from the others adds nothing "
+            "(d-excess is δ²H − 8·δ¹⁸O), so drop it, use a tracer that varies independently, or "
+            "drop an end member (or use sampling, which accepts any number of end members).")
+
+
 def mix(source_means, mixture_mean, source_spread=None, mixture_spread=None, constrained=True,
         trials=5000, seed=0):
     """
@@ -109,6 +128,8 @@ def mix(source_means, mixture_mean, source_spread=None, mixture_spread=None, con
     s = np.asarray(source_means, dtype=float)
     m = np.asarray(mixture_mean, dtype=float)
     check_shape(s.shape[0], s.shape[1])
+    if np.all(np.isfinite(s)):
+        check_independent(s)
     if len(m) != s.shape[1]:
         raise ValueError("The mixture needs a value for every tracer the end members have.")
     if not (np.all(np.isfinite(s)) and np.all(np.isfinite(m))):
@@ -161,6 +182,7 @@ def separate(source_means, mixtures, source_spread=None, constrained=True, trial
     check_shape(s.shape[0], s.shape[1])
     if not (np.all(np.isfinite(s)) and np.all(np.isfinite(b))):
         raise ValueError("Every end member and mixture need a number for each tracer.")
+    check_independent(s)
     scale = _scales(s)
     solved = [solve(s, row, constrained, scale) for row in b]
     fractions = np.array([f for f, _ in solved])
@@ -181,3 +203,75 @@ def separate(source_means, mixtures, source_spread=None, constrained=True, trial
             a = np.vstack([(drawn / scale).T, SUM_WEIGHT * np.ones((1, s.shape[0]))])
             draws[t] = (np.linalg.pinv(a) @ targets).T
     return fractions, draws.std(axis=0, ddof=1), clipped, used
+
+
+def sample(source_means, source_sds, source_counts, mixtures, mixture_sds=None, draws=100_000, seed=0,
+           budget=40_000_000):
+    """
+    What shares of each end member could have made a mixture, for any number of end members.
+
+    A sampling version of the mixing model of Parnell et al. (2010), with no prior but "every
+    way of splitting the whole is as likely as any other" (a flat Dirichlet). Each draw takes
+        * shares f from the flat Dirichlet;
+        * each end member's mean from a normal about its sample mean, with its standard error;
+    and predicts the mixture as the shares-weighted mean, with variance sum(f_i^2 * sd_i^2): the
+    end members' own variability, which is what makes a mixture off the line between them
+    possible at all. Each draw is weighted by how well that prediction explains the mixture
+    (a normal likelihood, tracers independent), and the weighted draws are the answer: a mean,
+    spread and 95% range for every share.
+
+    Where no combination explains a mixture (it lies well outside the end members) nearly all
+    the weight falls on a handful of draws; `ess`, the effective number of draws, says so.
+
+    Args:
+        source_means, source_sds: (k, m) each end member's mean and standard deviation
+        source_counts: (k,) how many values each is from (one value has no spread of its own)
+        mixtures: (r, m) the mixtures to explain, each on its own
+        mixture_sds: (r, m) the standard error of a mixture that is itself a mean, or None
+        draws: how many draws (reduced to keep to `budget` numbers)
+
+    Returns:
+        dict of (r, k) arrays "mean", "sd", "p2_5", "median", "p97_5", and (r,) "ess", plus "draws"
+
+    Raises:
+        ValueError: for fewer than two end members, or non-finite input
+    """
+    mu = np.asarray(source_means, dtype=float)
+    sd = np.asarray(source_sds, dtype=float)
+    n = np.asarray(source_counts, dtype=float)
+    x = np.atleast_2d(np.asarray(mixtures, dtype=float))
+    k, m = mu.shape
+    if k < 2:
+        raise ValueError("Need at least two end members.")
+    if x.shape[1] != m:
+        raise ValueError("Each mixture needs a value for every tracer the end members have.")
+    if not (np.all(np.isfinite(mu)) and np.all(np.isfinite(sd)) and np.all(np.isfinite(x))):
+        raise ValueError("Every end member and the mixture need a number for each tracer.")
+    extra = np.zeros_like(x) if mixture_sds is None else np.asarray(mixture_sds, dtype=float)
+    used = max(2000, min(int(draws), budget // (k * m)))
+    rng = np.random.default_rng(seed)
+    shares = rng.dirichlet(np.ones(k), size=used)                                  # (used, k)
+    se = sd / np.sqrt(np.maximum(n, 1.0))[:, None]
+    means = mu[None] + rng.standard_normal((used, k, m)) * se[None]                 # (used, k, m)
+    predicted = np.einsum("nk,nkm->nm", shares, means)
+    floor = (0.01 * _scales(mu)) ** 2                                               # a measurement's own error
+    variance = (shares ** 2) @ (sd ** 2) + floor                                    # (used, m)
+    out = {key: np.empty((len(x), k)) for key in ("mean", "sd", "p2_5", "median", "p97_5")}
+    out["ess"] = np.empty(len(x))
+    order = np.argsort(shares, axis=0)
+    for r, row in enumerate(x):
+        v = variance + extra[r] ** 2
+        log_like = -0.5 * (((row - predicted) ** 2) / v + np.log(v)).sum(axis=1)
+        w = np.exp(log_like - log_like.max())
+        w /= w.sum()
+        out["ess"][r] = 1.0 / np.sum(w ** 2)
+        mean = w @ shares
+        out["mean"][r] = mean
+        out["sd"][r] = np.sqrt(np.maximum(w @ (shares - mean) ** 2, 0.0))
+        for i in range(k):
+            ranked = shares[order[:, i], i]
+            cumulative = np.cumsum(w[order[:, i]])
+            for key, level in (("p2_5", 0.025), ("median", 0.5), ("p97_5", 0.975)):
+                out[key][r, i] = ranked[min(int(np.searchsorted(cumulative, level)), used - 1)]
+    out["draws"] = used
+    return out

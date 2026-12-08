@@ -76,7 +76,7 @@ def _run_watershed(inputs, opts):
                    note="; ".join(f"{label} {elevation:,.0f} m"
                                   for label, _, _, elevation in pipeline.held_points(held)),
                    title=f"{name}: highest and lowest points", name=name,
-                   meta={"labeled": True})
+                   meta={"labeled": True, "by_group": True})
     parts = [_note(f"{held.get('area_km2', 0):,.1f} km² draining to {held.get('pour_lat', 0):.5f}, "
                    f"{held.get('pour_lon', 0):.5f}, by {held.get('source') or held.get('method', '')}."),
              result_table(titles, cells)]

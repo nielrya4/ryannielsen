@@ -61,7 +61,10 @@ class WorkflowCanvas:
             on_add=self._add,
             blocks_for=self._blocks_for,
             on_add_from=lambda source, key, x, y: panel.open_node(
-                key, at=(x, y), preset=source))
+                key, at=(x, y), preset=source),
+            producers_for=self._producers_for,
+            on_add_to=lambda target, port, key, x, y: panel.open_node(
+                key, at=(x, y), wire_to=(target, port)))
         self.element = self._canvas.element
 
     # -------------------------------------------------------------- callbacks
@@ -116,6 +119,25 @@ class WorkflowCanvas:
         return [(key, node.label) for category, keys in nodes.menu().items()
                 for key in keys for node in (NODES[key],)
                 if any(port.accepts(kind) for port in node.spec.ports)]
+
+    def _producers_for(self, node_id, port):
+        """The blocks whose output a given input could read (never a graph, which makes none)."""
+        panel = self._panel
+        try:
+            wanted = NODES[panel.workflow.get(node_id).tool].spec.port(port)
+        except (KeyError, ValueError):
+            return []
+        found = []
+        for category, keys in nodes.menu().items():
+            for key in keys:
+                spec = NODES[key].spec
+                try:
+                    made = spec.output_type({})
+                except Exception:
+                    continue
+                if made is not None and wanted.accepts(made):
+                    found.append((key, NODES[key].label))
+        return found
 
     def _moved(self, node_id, x, y):
         self._panel.workflow.set_position(node_id, x, y)

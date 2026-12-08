@@ -151,7 +151,7 @@ class WorkflowEngine:
 
     @staticmethod
     def _key(step, source_keys):
-        options = json.dumps(step.options, sort_keys=True, default=str)
+        options = json.dumps([step.options, step.title], sort_keys=True, default=str)
         ports = json.dumps(step.inputs, sort_keys=True)
         digest = hashlib.md5("|".join(source_keys).encode("utf-8")).hexdigest()
         return f"{step.tool}|{options}|{ports}|{digest}"

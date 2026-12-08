@@ -63,9 +63,6 @@ class SaveToolDialog:
             self._save()
 
         form = Div(
-            P("Turns steps you have wired up into a tool you can run again from the "
-              "menus, with a short dialog of its own.",
-              style={"color": "#555", "font-size": "13px", "margin": "0 0 14px 0"}),
             labeled("Name", self._name),
             labeled("Toolbox", Div(self._toolbox, self._new_toolbox),
                     "Tools are grouped into toolboxes, like the built-in ones"),
@@ -73,7 +70,7 @@ class SaveToolDialog:
             labeled("Steps to include", self._steps,
                     "The whole workflow, or just the steps one tool added"),
             labeled("Ask for these each time", self._exposed.element,
-                    "Everything not ticked stays as it is now"),
+                    "Everything not ticked stays as it is now", visible=True),
             Div(save, self._status, style={"display": "flex", "gap": "12px",
                                             "align-items": "center"}),
             style={"padding": "16px 18px"})

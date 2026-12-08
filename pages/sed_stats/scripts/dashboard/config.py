@@ -85,6 +85,7 @@ DEFAULT_GRID = "128"
 SCATTER_LAYOUTS = {
     "overlay": "Overlay (one plot)",
     "facet": "One plot per sample",
+    "stack": "Stacked (a panel for each Y dimension, sharing the x axis)",
 }
 
 SCATTER_SIZES = {"5": "Small", "7": "Medium", "10": "Large"}

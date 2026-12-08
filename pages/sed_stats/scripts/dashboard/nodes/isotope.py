@@ -24,7 +24,9 @@ import numpy as np
 
 from sed_stats import emma, emsa, isosource, niche, regression
 
+from ..outputs import aligned, pooled
 from ..table_ops import number_of
+from .lines import line_port, wired_line
 from ..tables import result_table
 from .base import (
     CHECKBOX, DATA_PAGE, DIMENSION, DIMENSIONS, Field, NUMBER, Node, OPTIONS_PAGE, SAMPLE,
@@ -68,7 +70,8 @@ def _outline(name, xs, ys, opts):
 
 def _run_niche(inputs, opts):
     batch, cards = [], []
-    for points in inputs["points"][0]:
+    for group in aligned(inputs["points"]):
+        points = pooled(group)
         shapes, rows, skipped, small = [], [], [], []
         for name, xs, ys in points.groups:
             m = niche.metrics(xs, ys)
@@ -140,7 +143,9 @@ def _validate_niche(opts, context):
 
 niche_block = Node(
     "niche", "Isotopic niche", "Describe",
-    [Port("points", (POINTS,), "Points")], POLYGON,
+    [Port("points", (POINTS,), "Points", multiple=True,
+          hint="Add more inputs to take their points together: groups with the same name are joined")],
+    POLYGON,
     [
         Field("shape", "Draw", SELECT, choices=NICHE_SHAPES, default="sea", page=DATA_PAGE),
         Field("level", "Share of points", SELECT, choices=NICHE_LEVELS, default="95",
@@ -157,6 +162,18 @@ niche_block = Node(
 
 # ------------------------------------------------------------------------- fit
 
+FIT_LABELS = {"none": "Nothing", "r2": "r²", "equation": "Equation and r²"}
+
+
+def _fit_label(fit, kind):
+    """The text written by a fitted line on a graph, or "" for none."""
+    if kind == "r2":
+        return f"r² = {fit['r2']:.3f}"
+    if kind == "equation":
+        return f"y = {fit['slope']:.3g}x {'-' if fit['intercept'] < 0 else '+'} {abs(fit['intercept']):.3g}, r² = {fit['r2']:.3f}"
+    return ""
+
+
 FIT_SCOPES = {"each": "A line for each sample", "all": "One line through all the points",
               "none": "No fit: draw only the reference line"}
 
@@ -164,8 +181,10 @@ FIT_SCOPES = {"each": "A line for each sample", "all": "One line through all the
 def _run_fit(inputs, opts):
     batch, cards = [], []
     method = opts.get("method", "ols")
-    for points in inputs["points"][0]:
+    for index, group in enumerate(aligned(inputs["points"])):
+        points = pooled(group)
         scope = opts.get("scope", "each")
+        connected = wired_line(inputs, "reference_line", index)       # a line chosen in place of the typed one
         groups = ([("All samples", [x for g in points.groups for x in g[1]],
                     [y for g in points.groups for y in g[2]])]
                   if scope == "all" else [] if scope == "none" else list(points.groups))
@@ -174,7 +193,7 @@ def _run_fit(inputs, opts):
         if weights:
             weights_of = ({"All samples": [w for g in points.groups for w in weights.get(g[0], [])]}
                           if opts.get("scope", "each") == "all" else weights)
-        shapes, rows, skipped = [], [], []
+        shapes, rows, skipped, labels = [], [], [], {}
         for name, xs, ys in groups:
             try:
                 fit = regression.linear_fit(xs, ys, method, weights_of.get(name))
@@ -183,20 +202,26 @@ def _run_fit(inputs, opts):
                 continue
             shapes.append((name, [(fit["x_min"], fit["slope"] * fit["x_min"] + fit["intercept"]),
                                   (fit["x_max"], fit["slope"] * fit["x_max"] + fit["intercept"])]))
+            text = _fit_label(fit, opts.get("annotate", "none"))
+            if text:
+                labels[name] = f"{name}: {text}" if len(groups) > 1 else text
             rows.append([name, str(fit["n"]),
                          f"{fit['slope']:.3f} ± {fit['slope_se']:.3f}",
                          f"{fit['intercept']:.3f} ± {fit['intercept_se']:.3f}",
                          f"{fit['r2']:.3f}"])
-        if scope == "none" and opts.get("reference", "none") == "none":
+        if scope == "none" and opts.get("reference", "none") == "none" and not connected:
             raise NodeProblem("Nothing to draw: choose a reference line, or a fit.")
         if not shapes and scope != "none":
             raise NodeProblem("No group has three or more points that vary in x, so no line "
                               "can be fitted.")
         reference = []
         all_x = [x for g in points.groups for x in g[1]]
-        kind = opts.get("reference", "none")
+        kind = "custom" if connected else opts.get("reference", "none")
         if kind != "none" and all_x:
-            slope, intercept = GMWL if kind == "gmwl" else (opts["ref_slope"], opts["ref_intercept"])
+            if connected:
+                slope, intercept = connected[1], connected[2]
+            else:
+                slope, intercept = GMWL if kind == "gmwl" else (opts["ref_slope"], opts["ref_intercept"])
             label = ("GMWL (Craig 1961)" if kind == "gmwl"
                      else f"Reference line (y = {slope:g}x {intercept:+g})")
             low, high = min(all_x), max(all_x)
@@ -208,7 +233,7 @@ def _run_fit(inputs, opts):
         if skipped:
             notes.append(f"No line for {', '.join(skipped)} (fewer than three points, or no spread in x).")
         batch.append(Polygons(points.x_title, points.y_title, shapes, note=" ".join(notes),
-                              name=points.name, open=True, reference=reference))
+                              name=points.name, open=True, reference=reference, labels=labels))
         cards.append(Div(
             P(" ".join(notes) or "Reference line only.", style=NOTE),
             *([result_table(["Sample", "n", "Slope ± SE", "Intercept ± SE", "r²"], rows)] if rows else []),
@@ -219,26 +244,37 @@ def _run_fit(inputs, opts):
 
 
 def _validate_fit(opts, context):
-    if opts.get("reference") == "custom" and (opts.get("ref_slope") is None
-                                              or opts.get("ref_intercept") is None):
-        return "Give the reference line's slope and intercept."
+    wired = getattr(context, "wired", None) or set()
+    if (opts.get("reference") == "custom" and "reference_line" not in wired
+            and (opts.get("ref_slope") is None or opts.get("ref_intercept") is None)):
+        return "Give the reference line's slope and intercept, or choose a line on the Inputs page."
     return None
 
 
 fit_line = Node(
     "fit_line", "Fit a line", "Model",
-    [Port("points", (POINTS,), "Points")], POLYGON,
+    [Port("points", (POINTS,), "Points", multiple=True,
+          hint="Add more inputs to fit one line through the points of all of them (groups with the same "
+                "name are joined), such as one block each for rain and snow"),
+     line_port("reference_line", "Reference line",
+               "Optional: choose a line (another fit, or a Line through points) to draw as the reference "
+               "line, with its own slope and intercept, in place of the one chosen on the Options page",
+               "Use the reference line chosen on the Options page")],
+    POLYGON,
     [
         Field("scope", "Fit", SELECT, choices=FIT_SCOPES, default="each", page=DATA_PAGE),
         Field("method", "Method", SELECT, choices=regression.METHODS, default="ols",
               page=DATA_PAGE,
               hint="Both variables are measured with error, so reduced major axis is often "
                    "preferred; for a tight line the two agree"),
+        Field("annotate", "Write on the graph", SELECT, choices=FIT_LABELS, default="none", page=OPTIONS_PAGE,
+              hint="Written beside the right-hand end of each fitted line; the table on this block always gives r²"),
         Field("reference", "Reference line", SELECT, choices=REFERENCE_LINES, default="none",
               page=OPTIONS_PAGE,
               hint="Drawn dashed for comparison. The meteoric water line is for δ²H (y) "
                    "against δ¹⁸O (x)"),
         Field("ref_slope", "Reference slope", NUMBER, signed=True, page=OPTIONS_PAGE,
+              hint="Or choose a line as the Reference line on the Inputs page: it is used instead of these two numbers",
               when=lambda o: o.get("reference") == "custom"),
         Field("ref_intercept", "Reference intercept", NUMBER, signed=True, page=OPTIONS_PAGE,
               when=lambda o: o.get("reference") == "custom"),

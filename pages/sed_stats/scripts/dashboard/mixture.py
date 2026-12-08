@@ -1,9 +1,11 @@
 """The Mixture model tool's output: unmixing a sink sample into its sources."""
 import math
 
+import numpy as np
+
 from antioch.elements import Div, P
 
-from plot_lib import error_bar_trace, line_trace
+from plot_lib import bars_with_errors_trace, categorical_color, line_trace
 from sed_stats import mixture
 from workflow_lib import NodeProblem
 from workflow_lib.types import Proportions
@@ -129,6 +131,116 @@ def draw_proportions(charts, proportions, show_fit=False):
     return wrapper
 
 
+BAR_LAYOUTS = {
+    "each": "A chart for each result",
+    "stacked": "One chart: a stacked bar for each result, the end members its colours",
+    "grouped": "One chart: a cluster for each end member, a bar for each result in it",
+}
+
+
+BAR_GROUPS = {
+    "result": "Each result",
+    "group": "Each group of results: the average of the results of one input",
+}
+
+
+def _labelled(items):
+    """[(label, Proportions)]: a result's own label (or its name), made different where two are alike."""
+    labels = [str(p.meta.get("label") or p.name) for p in items]
+    return [(f"{label} ({labels[:i].count(label) + 1})" if labels.count(label) > 1 else label, p)
+            for i, (label, p) in enumerate(zip(labels, items))]
+
+
+def _combined(labelled):
+    """
+    One result for each group of results: [(label, Proportions)] with every group's results averaged.
+
+    A result's group is `meta["group"]` (a result with none is a group of its own). A share is the mean
+    over the group's results; its error bar is the spread between them and each result's own
+    uncertainty added in quadrature, so a group of results that disagree, or that are each uncertain,
+    shows it. The label says how many results it is the mean of.
+    """
+    groups = {}
+    for label, p in labelled:
+        groups.setdefault(str(p.meta.get("group") or label), []).append(p)
+    out = []
+    for group, members in groups.items():
+        names = list(dict.fromkeys(n for p in members for n in p.names))
+        values, errors = [], []
+        for n in names:
+            held = [(dict(zip(p.names, p.values))[n], dict(zip(p.names, p.errors))[n]) for p in members if n in p.names]
+            v = np.array([a for a, _ in held], dtype=float)
+            e = np.array([b for _, b in held], dtype=float)
+            e = e[~np.isnan(e)]
+            between = float(v.std(ddof=1)) if len(v) > 1 else 0.0
+            within = float(np.sqrt(np.mean(e ** 2))) if len(e) else 0.0
+            values.append(float(v.mean()))
+            errors.append(float(np.hypot(between, within)) if (len(e) or len(v) > 1) else float("nan"))
+        note = (f"{len(members)} results of {group} are averaged: a bar is their mean, its error bar the "
+                "spread between them and each one's own uncertainty added in quadrature."
+                if len(members) > 1 else members[0].note)
+        out.append((f"{group} (n={len(members)})" if len(members) > 1 else group,
+                    Proportions(name=group, names=names, values=values, errors=errors, note=note,
+                                label=members[0].label)))
+    return out
+
+
+def draw_contributions(charts, items, layout, title="Relative contribution", combine=False):
+    """
+    Several results on one chart.
+
+    Args:
+        items: [Proportions, ...] each a mixture's shares of the same kind of end members (names
+            may differ: a result without an end member leaves its bar out)
+        layout: "grouped" (a cluster of bars for each end member, a bar for each result in it) or
+            "stacked" (a bar for each result, stacked from its end members; the whole is 100%)
+    """
+    labelled = _labelled(items)
+    if combine:
+        labelled = _combined(labelled)
+    names = list(dict.fromkeys(n for _, p in labelled for n in p.names))
+
+    def of(proportions, attribute, name):
+        found = dict(zip(proportions.names, getattr(proportions, attribute)))
+        return found.get(name)
+
+    if layout == "stacked":
+        traces = [bars_with_errors_trace([label for label, _ in labelled],
+                                         [of(p, "values", n) or 0.0 for _, p in labelled],
+                                         [None] * len(labelled), n, categorical_color(i))
+                  for i, n in enumerate(names)]
+        for trace, n in zip(traces, names):
+            trace["customdata"] = [of(p, "errors", n) for _, p in labelled]
+            trace["hovertemplate"] = "%{x}<br>%{fullData.name}: %{y:.1f} ± %{customdata:.1f}<extra></extra>"
+        x_title, mode = ("Group" if combine else "Result"), "stack"
+    else:
+        traces = [bars_with_errors_trace(names, [of(p, "values", n) for n in names],
+                                         [of(p, "errors", n) for n in names], label, categorical_color(i))
+                  for i, (label, p) in enumerate(labelled)]
+        x_title, mode = "End member", "group"
+    legend = [dict(item, showlegend=True) for item in traces]
+    plot = make_plot(
+        charts, legend, title, x_title, "% contribution", height=520, show_legend=len(traces) > 1,
+        filename="contributions_" + layout,
+        extra_layout={
+            "barmode": mode,
+            "xaxis": {"title": {"text": x_title}, "type": "category", "tickangle": -45},
+            "yaxis": {"title": {"text": "% contribution"}, "rangemode": "tozero"},
+            "margin": {"l": 60, "r": 20, "t": 50, "b": 170},
+        })
+    notes = list(dict.fromkeys(p.note for _, p in labelled if p.note))
+    rows = [[label, *[_cell(of(p, "values", n), of(p, "errors", n)) for n in names]] for label, p in labelled]
+    return Div(*[P(text, style=CAPTION_STYLE) for text in notes], plot.element,
+               Div(P("Relative contribution", style={**CAPTION_STYLE, "margin": "16px 0 6px 0"}),
+                   result_table(["Result", *names], rows)))
+
+
+def _cell(value, error):
+    if value is None or value != value:
+        return "–"
+    return f"{value:.1f}" if error is None or error != error else f"{value:.1f} ± {error:.1f}"
+
+
 def _fit(result):
     if result.refined:
         return f"Optimised best fit: {result.best_score:.4g}."
@@ -167,8 +279,7 @@ def _top_trials_plot(charts, labels, sink, sink_name, dimension, result):
 
 
 def contribution_bar(charts, title, names, values, errors, filename):
-    trace = error_bar_trace(names, values, errors, "Contribution",
-                            color=CONTRIBUTION_COLOR)
+    trace = bars_with_errors_trace(names, values, errors, "Contribution", color=CONTRIBUTION_COLOR)
     return Div(make_plot(
         charts, [trace], title, "Source sample", "% contribution",
         height=460, show_legend=False, filename=filename,

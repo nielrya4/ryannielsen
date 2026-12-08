@@ -131,7 +131,7 @@ class AppShell:
         return Div(
             H1(title, style={"margin": "0", "font-size": "20px"}),
             # Right-aligned together. The Projects button comes first, so it
-            # sits to the left of the signed-in email; both are hidden when
+            # sits to the left of the signed-in email; the email is hidden when
             # Google sign-in is not configured or the user is signed out.
             Div(self.project.button_element, self.drive.account_element, style={
                 "margin-left": "auto", "display": "flex",

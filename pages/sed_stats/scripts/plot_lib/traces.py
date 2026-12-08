@@ -110,6 +110,23 @@ def bar_trace(x, y, name, color=None):
     return trace
 
 
+def bars_with_errors_trace(x, y, errors, name, color=None):
+    """Bars with symmetric vertical error bars; a missing value or error (None or NaN) draws none."""
+    def clean(values):
+        return [None if v is None or v != v else float(v) for v in values]
+    errs = clean(errors)
+    trace = {"type": "bar", "x": list(x), "y": clean(y), "name": name, "customdata": errs}
+    if any(e is not None for e in errs):
+        trace["error_y"] = {"type": "data", "array": [0.0 if e is None else e for e in errs],
+                            "visible": True, "thickness": 1.5, "width": 5, "color": "#333333"}
+        trace["hovertemplate"] = "%{x}<br>%{fullData.name}: %{y:.1f} ± %{customdata:.1f}<extra></extra>"
+    else:
+        trace["hovertemplate"] = "%{x}<br>%{fullData.name}: %{y:.1f}<extra></extra>"
+    if color:
+        trace["marker"] = {"color": color}
+    return trace
+
+
 def line_trace(x, y, name, color=None, markers=False):
     """A line. Markers are off by default — on a kernel curve with hundreds of
     grid points they turn the line into a solid smear."""

@@ -84,6 +84,10 @@ class ToolStep:
             a list means each option takes the parameter of the same name
         inputs: {port: [step id or TABLE_INPUT, ...]}
         when: only when these parameter conditions hold
+        each: the name of a list parameter (and of the option it fills): the step is made once for
+            each value, with that value alone as the option and as the step's title, and any later
+            step that reads it reads every copy. "Samples to point groups" is a Points block `each`
+            sample.
     """
     id: str
     node: str
@@ -91,12 +95,13 @@ class ToolStep:
     expose: dict = field(default_factory=dict)
     inputs: dict = field(default_factory=dict)
     when: dict = None
+    each: str = ""
 
     def to_dict(self):
         return {k: v for k, v in {
             "id": self.id, "node": self.node, "options": self.options,
-            "expose": self.expose, "inputs": self.inputs, "when": self.when}.items()
-            if v not in (None, {})}
+            "expose": self.expose, "inputs": self.inputs, "when": self.when, "each": self.each}.items()
+            if v not in (None, {}, "")}
 
 
 @dataclass
@@ -175,6 +180,7 @@ class PlannedStep:
     node: str
     options: dict
     inputs: dict
+    title: str = ""           # what the step is called, for a step made once for each value
 
 
 def instantiate(tool, values):
@@ -191,7 +197,8 @@ def instantiate(tool, values):
     """
     values = resolved_values(tool, values)
     steps = active_steps(tool, values)
-    present = {step.id for step in steps}
+    copies = {step.id: ([f"{step.id}_{k}" for k in range(1, len(values.get(step.each) or []) + 1)]
+                        if step.each else [step.id]) for step in steps}
     planned = []
     for step in steps:
         options = dict(step.options)
@@ -200,10 +207,22 @@ def instantiate(tool, values):
         for option, param in pairs:
             if param in values:
                 options[option] = values[param]
-        inputs = {port: [s for s in sources
-                         if s == TABLE_INPUT or s.partition(".")[0] in present]
-                  for port, sources in step.inputs.items()}
-        planned.append(PlannedStep(step.id, step.node, options, inputs))
+        inputs = {}
+        for port, sources in step.inputs.items():
+            wired = []
+            for source in sources:
+                head, dot, output = source.partition(".")
+                if source == TABLE_INPUT:
+                    wired.append(source)
+                else:
+                    wired.extend(f"{copy}{dot}{output}" for copy in copies.get(head, []))
+            inputs[port] = wired
+        if step.each:
+            for copy, value in zip(copies[step.id], values.get(step.each) or []):
+                planned.append(PlannedStep(copy, step.node, {**options, step.each: [value], "title": str(value)},
+                                           inputs, str(value)))
+        else:
+            planned.append(PlannedStep(step.id, step.node, options, inputs))
     return planned
 
 
@@ -243,7 +262,7 @@ def tool_from_dict(document):
         steps.append(ToolStep(
             raw["id"], raw["node"], dict(raw.get("options") or {}),
             raw.get("expose") or {}, {p: list(s) for p, s in (raw.get("inputs") or {}).items()},
-            raw.get("when")))
+            raw.get("when"), str(raw.get("each") or "")))
     tool = ToolDef(document["key"], document["label"], document["toolbox"],
                    str(document.get("description") or ""), params, steps,
                    document.get("sheet"), bool(document.get("needs_table", True)))
@@ -276,6 +295,9 @@ def check_tool(tool):
             if param not in keys:
                 raise ToolError(f"Step '{step.id}' of '{tool.key}' exposes "
                                 f"'{param}', which is not a parameter.")
+        if step.each and step.each not in keys:
+            raise ToolError(f"Step '{step.id}' of '{tool.key}' is made for each value of "
+                            f"'{step.each}', which is not a parameter.")
         for condition in (step.when,):
             for key in (condition or {}):
                 if key not in keys:

@@ -30,7 +30,9 @@ class Port:
         label: what the dialog calls it
         multiple: take several sources, which the dialog offers as "+ Add
             input" — a graph with more than one series
-        optional: may be left empty
+        optional: may be left empty. A port that takes one source and is optional is offered as a
+            dropdown with a first choice that connects nothing
+        none_label: what that first choice says ("Use the number below")
     """
     name: str
     types: tuple
@@ -38,6 +40,7 @@ class Port:
     multiple: bool = False
     optional: bool = False
     hint: str = ""
+    none_label: str = ""
 
     def accepts(self, data_type):
         return data_type in self.types

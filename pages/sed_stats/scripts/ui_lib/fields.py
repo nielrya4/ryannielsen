@@ -103,8 +103,11 @@ class CheckboxGroup:
         return list(self._boxes.keys())
 
 
-def labeled(label_text, control, hint=None):
-    """A wizard form row: bold label, control, optional hint line."""
+def labeled(label_text, control, hint=None, visible=False):
+    """
+    A wizard form row: bold label, control, and the hint — a tooltip on the row, or with `visible` a
+    line of small print under the control (for a hint the control cannot be used without).
+    """
     children = [
         Label(label_text, style={
             "display": "block", "font-weight": "500",
@@ -112,8 +115,11 @@ def labeled(label_text, control, hint=None):
         }),
         control,
     ]
-    if hint:
+    if hint and visible:
         children.append(Div(hint, style={
             "color": "#6c757d", "font-size": "12px", "margin-top": "3px",
         }))
-    return Div(*children, style={"margin-bottom": "16px"})
+    row = Div(*children, style={"margin-bottom": "16px"})
+    if hint and not visible:
+        row._dom_element.title = hint
+    return row

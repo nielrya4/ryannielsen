@@ -28,6 +28,8 @@ def node_menu(has_output, has_charts, can_save, multiple_charts=False, can_write
         ("download", "Download as zip of SVGs" if multiple_charts else "Download SVG",
          has_output and has_charts),
     ]
+    items.insert(5, ("download_png", "Download as zip of PNGs (high resolution)" if multiple_charts
+                     else "Download PNG (high resolution)", has_output and has_charts))
     if has_message:
         items.insert(4, ("message", "Show the whole message", True))
     if can_save:

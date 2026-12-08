@@ -32,7 +32,9 @@ class PortEditor:
 
     A port that takes one source shows one picker. A `multiple` port shows
     one per source, each removable, with "+ Add input" below; an `optional`
-    one may have none.
+    one may have none. An optional port that takes one source is a single dropdown whose first choice
+    connects nothing (what that says is the port's `none_label`), so a line can be picked from the
+    workflow, or left out for a number typed instead.
     """
 
     def __init__(self, port, choices, chosen=None, on_change=None,
@@ -82,6 +84,9 @@ class PortEditor:
         if not self._choices:
             box.add(Span(self._empty_text, style=dict(MUTED)))
             return
+        if self.port.optional and not self.port.multiple:
+            box.add(self._optional_row())
+            return
         for index, value in enumerate(self._chosen):
             box.add(self._row(index, value))
         if self.port.multiple:
@@ -98,11 +103,26 @@ class PortEditor:
                 box.add(Span("That is every step that fits. Add more steps to "
                              "draw them together.", style=dict(MUTED)))
 
+    def _optional_row(self):
+        select = Select()
+        select.add(Option(self.port.none_label or "None", value=""))
+        for source_id, label in self._choices:
+            select.add(Option(label, value=source_id))
+        select.value = self._chosen[0] if self._chosen else ""
+        select.on('change', lambda e, s=select: self._choose(s.value))
+        return Div(select, style=dict(ROW_STYLE))
+
+    def _choose(self, value):
+        self._chosen = [value] if value else []
+        self._notify()
+
     def _row(self, index, value):
         select = Select()
         for source_id, label in self._choices:
             select.add(Option(label, value=source_id))
         select.value = value
+        select._dom_element.style.flex = "1"              # a long label shrinks to the dialog, not past it
+        select._dom_element.style.minWidth = "0"
         select.on('change', lambda e, i=index, s=select: self._pick(i, s.value))
         row = Div(select, style=dict(ROW_STYLE))
         if self.port.multiple and (len(self._chosen) > 1 or self.port.optional):

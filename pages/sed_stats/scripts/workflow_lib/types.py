@@ -70,6 +70,8 @@ class Points:
             meta["labeled"] marks groups that are single points to be labelled
             (an ordination map) rather than clouds of grains
         links: [(x0, y0, x1, y1), ...] segments to draw between points
+        extras: other values a point can carry besides x and y: {attribute: {group name: [value for each
+            point of the group, in order; None where it has none]}}. A graph can colour by one
         meta: whatever the producer wants a later step to know (e.g. stress)
     """
     x_title: str
@@ -78,8 +80,11 @@ class Points:
     note: str = ""
     links: list = field(default_factory=list)
     meta: dict = field(default_factory=dict)
+    extras: dict = field(default_factory=dict)
     title: str = ""           # the plot's own title, when "x vs y" would not do
     name: str = ""            # what a batch's tab is called (usually a dimension)
+    item: str = ""            # the source it came from ("s3", "s3.points"), set as the step runs
+    item_title: str = ""      # that step's title: what a graph calls it in its legend
 
 
 @dataclass
@@ -136,6 +141,9 @@ class Polygons:
     fill: bool = False        # shade the inside of each closed outline (a field on a diagram)
     bare: bool = False        # the names are legend entries as they are, without "outline" or "line"
     colors: dict = field(default_factory=dict)    # name -> "#rrggbb", where the order carries meaning
+    labels: dict = field(default_factory=dict)    # name -> text written beside the end of that shape (a fit's r²)
+    item: str = ""            # the source it came from, as for Points
+    item_title: str = ""
 
 
 @dataclass
@@ -186,3 +194,47 @@ class Factors:
     @property
     def rank(self):
         return len(self.source_names)
+
+
+@dataclass
+class Style:
+    """
+    How a graph, or a part of it, is drawn (made from the rules set with a graph's Style… button; see
+    `dashboard.graph_style`). Not a kind of data that flows between steps. A blank (None or "") setting leaves what the graph chose.
+
+    Attributes:
+        colors: "auto" (leave the graph's colours), "one" (`color` for everything), "list" (the
+            colours in `names`, by series name, or in `palette`, in order), "series" (a colour map
+            stepped along the series), or "value" (a colour map along each point's value: its
+            x, its y, or its place in its series, as `value_of` says)
+        names: {lowercase series name: "#rrggbb"} for "list"
+        palette: colours given without names, used in order for "list"
+        size, opacity, symbol: for markers (opacity also for bars and boxes)
+        width, dash: for lines and outlines (width also outlines bars); a dash is a Plotly name
+        fill_opacity: how solid the shading inside a filled outline is (0 for none)
+        legend: "" (as the graph drew it), "show" or "hide": whether what it applies to has a legend entry
+        legend_at: where the legend stands: "" (the graph's choice), "side", "bottom" or "none"; a whole-graph setting
+        rank: where its legend entry stands among the others (0 first); None leaves it where it was drawn
+        kinds: which parts of a graph it applies to: "all", "points", "lines" or "outlines"
+        only: lowercase series names it is limited to (empty: every series); a style wired to a graph
+            after another one overrides it, but only for what it applies to
+    """
+    colors: str = "auto"
+    color: str = ""
+    names: dict = field(default_factory=dict)
+    palette: list = field(default_factory=list)
+    colormap: str = "viridis"
+    reverse: bool = False
+    value_of: str = "x"
+    size: float = None
+    opacity: float = None
+    symbol: str = ""
+    width: float = None
+    dash: str = ""
+    fill_opacity: float = None
+    legend: str = ""
+    rank: int = None
+    legend_at: str = ""
+    kinds: str = "all"
+    only: list = field(default_factory=list)
+    note: str = ""

@@ -11,6 +11,9 @@ pointer for the length of a drag so it keeps reporting when the mouse leaves:
                                     to move it, or on empty canvas to remove it
     drop a new wire on empty canvas offer the blocks that can read it; the one
                                     you pick appears there, already connected
+    drag from an unconnected input  draw a wire backwards: let go on empty canvas for the blocks
+                                    that could feed that input; the one you pick appears there,
+                                    already connected to it
     Ctrl + wheel, or the buttons    zoom
     drag on empty canvas            draw a rectangle: the blocks it touches are selected (hold
       (or double-click and drag)      Ctrl or Shift to add to the selection); drag any selected
@@ -246,6 +249,9 @@ class GraphCanvas:
         blocks_for: `(source id) -> [(key, label), ...]` blocks that could read a
             wire from that node, offered when a wire is dropped on empty canvas
         on_add_from: `(source id, key, x, y)` one of them was chosen
+        producers_for: `(node id, port) -> [(key, label), ...]` blocks that could feed that input,
+            offered when a wire dragged back from an unconnected input is dropped on empty canvas
+        on_add_to: `(node id, port, key, x, y)` one of them was chosen
 
     Usage:
         canvas = GraphCanvas(palette, can_connect, ...callbacks)
@@ -256,9 +262,10 @@ class GraphCanvas:
     def __init__(self, palette, can_connect, on_move=None, on_connect=None,
                  on_disconnect=None, on_edit=None, on_delete=None, on_delete_many=None, on_output=None,
                  menu_for=None, on_action=None, on_add=None, blocks_for=None,
-                 on_add_from=None):
+                 on_add_from=None, producers_for=None, on_add_to=None):
         _ensure_css()
         self._blocks_for = blocks_for
+        self._producers_for = producers_for
         self._zoom = 1.0
         self._snap = 0              # snap dragged blocks to multiples of this many pixels; 0 is off
         self._can_connect = can_connect
@@ -266,7 +273,7 @@ class GraphCanvas:
             "move": on_move, "connect": on_connect, "disconnect": on_disconnect,
             "edit": on_edit, "delete": on_delete, "delete_many": on_delete_many,
             "output": on_output, "action": on_action,
-            "add": on_add, "add_from": on_add_from}
+            "add": on_add, "add_from": on_add_from, "add_to": on_add_to}
         self._menu_for = menu_for
         self._menu_calls = []       # what each item of the open menu does, by position
         self._nodes = {}
@@ -752,6 +759,10 @@ class GraphCanvas:
             wires = [e for e in self._edges if e.target == target and e.port == port]
             if wires:
                 self._begin_wire(event, wires[-1].source, wires[-1].output, wires[-1])
+            elif self._producers_for:
+                self._start(event, {"kind": "pull", "node": target, "port": port})
+                self._ghost_wire.style.display = "block"
+                self._ghost_back(event)
         elif role == "edge":
             self._select("edge", str(element.getAttribute("data-key")))
         elif role in ("surface", "viewport"):
@@ -780,6 +791,15 @@ class GraphCanvas:
             pin.classList.add("cv-ok" if fits else "cv-no")
         self._ghost_wire.style.display = "block"
         self._ghost_to(event)
+
+    def _ghost_back(self, event):
+        """The wire of a pull from an input: from the pointer to the input's pin."""
+        drag = self._drag
+        node = self._nodes[drag["node"]]
+        names = [name for name, _ in node.ports]
+        x2, y2 = geometry.input_anchor(node.x, node.y, names.index(drag["port"]) if drag["port"] in names else 0)
+        x1, y1 = self._surface_point(event)
+        self._ghost_wire.setAttribute("d", geometry.wire_path(x1, y1, x2, y2))
 
     def _ghost_to(self, event):
         drag = self._drag
@@ -836,6 +856,8 @@ class GraphCanvas:
             self._mark_selection()
         elif drag["kind"] == "wire":
             self._ghost_to(event)
+        elif drag["kind"] == "pull":
+            self._ghost_back(event)
 
 
     def _up(self, event):
@@ -860,6 +882,22 @@ class GraphCanvas:
             self._marquee_moved = bool(drag["moved"])
         elif kind == "wire":
             self._finish_wire(event, drag)
+        elif kind == "pull":
+            self._ghost_wire.style.display = "none"
+            if drag["moved"]:
+                _, role = self._role_of(js.document.elementFromPoint(event.clientX, event.clientY))
+                if role in ("surface", "viewport"):
+                    self._offer_producers(event, drag["node"], drag["port"])
+
+    def _offer_producers(self, event, node_id, port):
+        """A wire dragged back from an unconnected input was dropped on empty canvas: list what could feed it."""
+        choices = self._producers_for(node_id, port) if self._producers_for else []
+        if not choices:
+            return
+        x, y = self._surface_point(event)
+        entries = [(label, lambda key=key: self._call("add_to", node_id, port, key, max(0.0, x), max(0.0, y)))
+                   for key, label in choices]
+        self._show_menu(event.clientX, event.clientY, entries, "Add a block that feeds this")
 
     def _finish_wire(self, event, drag):
         snap = self._pin_under(event)

@@ -27,13 +27,13 @@ from ..config import (
 )
 from ..distributions import build_distribution, draw_curves, note_paragraph
 from ..mds_plot import _shepard_section
-from ..mixture import draw_proportions
+from ..mixture import BAR_GROUPS, BAR_LAYOUTS, draw_contributions, draw_proportions
 from ..nmf_sources import draw_factors
 from ..outputs import aligned, tabbed
 from ..sample_pca import draw_report
 from ..tables import result_table
 from ..thumbnails import MAX_TABLE_ROWS, table_cells
-from ..scatter import draw_points
+from ..scatter import draw_points, draw_stack, stack_groups
 from ..ternary_plot import build_ternary
 from .base import (
     CHECKBOX, DATA_PAGE, DIMENSION, DIMENSIONS, Field, NUMBER, Node, SAMPLES,
@@ -208,6 +208,9 @@ AXIS_SCALES = {"linear": "Linear", "log": "Logarithmic"}
 
 def _run_scatter(inputs, opts):
     charts, titles, contents = [], [], []
+    if opts.get("layout") == "stack":
+        groups, palette = stack_groups(inputs["series"], opts.get("panels"))
+        return _finish(opts, "Scatterplot", charts, ["Stacked"], [draw_stack(charts, groups, opts, palette)])
     for group in aligned(inputs["series"]):
         contents.append(draw_points(charts, list(group), opts))
         first = next((g for g in group if isinstance(g, Points)), group[0])
@@ -223,13 +226,8 @@ scatter = Node(
                "over them, on one plot")], None,
     [
         Field("layout", "Layout", SELECT, choices=SCATTER_LAYOUTS,
-              hint="Overlay every sample, or give each its own panel on "
-                   "shared axes"),
-        Field("color_by_sample", "Colour by sample", CHECKBOX, default=True,
-              hint="Each sample gets its own colour and marker shape"),
-        Field("point_size", "Point size", SELECT, choices=SCATTER_SIZES,
-              default=DEFAULT_POINT_SIZE, cast=int,
-              hint="Smaller reads better where grains pile up"),
+              hint="Overlay every sample, give each its own panel on shared axes, or stack the plots "
+                   "of a Points block's Y dimensions (d18O, d2H, d-excess) top to bottom over one x axis"),
         Field("x_scale", "X axis", SELECT, choices=AXIS_SCALES, default="linear",
               hint="Log suits sizes and velocities that span orders of magnitude (a Hjulström "
                    "diagram); a value at or below zero cannot be shown on it"),
@@ -240,8 +238,9 @@ scatter = Node(
               hint="A plan map: a unit is as long across as up (ignored on a log axis)"),
     ],
     _run_scatter,
-    description="Plots Points: grains from a Points step, or an MDS map. "
-                "Polygons drawn over them are matched to samples by name. Polygons alone "
+    description="Plots Points: grains from a Points step, or an MDS map, with Polygons (lines, hulls) "
+                "over them. Each input is one item, with one colour and one legend entry named by "
+                "its block's title; a group of lines from one block is one item. Polygons alone "
                 "(a Watershed's outline) are drawn as they are.")
 
 
@@ -290,7 +289,12 @@ ternary = Node(
 
 def _run_bar(inputs, opts):
     charts, titles, contents = [], [], []
-    for proportions in inputs["proportions"][0]:
+    every = [p for batch in inputs["proportions"] for p in batch]
+    layout = opts.get("layout", "each")
+    if layout != "each" and len(every) > 1:
+        contents.append(draw_contributions(charts, every, layout, combine=opts.get("bars_for") == "group"))
+        return _finish(opts, "Bar chart", charts, ["All"], contents)
+    for proportions in every:
         contents.append(draw_proportions(charts, proportions,
                                          show_fit=opts.get("show_fit", False)))
         titles.append(proportions.name)
@@ -299,16 +303,25 @@ def _run_bar(inputs, opts):
 
 bar_chart = Node(
     "bar_chart", "Bar chart", "Graph",
-    [Port("proportions", (PROPORTIONS,), "Proportions")], None,
+    [Port("proportions", (PROPORTIONS,), "Proportions", multiple=True,
+          hint="Add more inputs to draw the results of several blocks together")], None,
     [
+        Field("layout", "Layout", SELECT, choices=BAR_LAYOUTS, default="each",
+              hint="With several results (each mixture of an End-member mixing block is one), draw them "
+                   "together. Stacked gives a bar for each mixture, split into its end members; with “A bar for” "
+                   "set to each group, one bar for each input"),
+        Field("bars_for", "A bar for", SELECT, choices=BAR_GROUPS, default="result",
+              when=lambda o: o.get("layout", "each") != "each",
+              hint="Results of one thing (every point of a block, such as the five berries) can be averaged "
+                   "into one bar, its error bar showing how much they differ and how uncertain each is"),
         Field("show_fit", "Show model fit", CHECKBOX,
               hint="Also shows how well the model reproduces the sink: the best "
                    "trial curves against it (univariate), or the sink, best "
                    "model and mismatch surfaces (bivariate)"),
     ],
     _run_bar,
-    description="Draws a Mixture model's contributions with their "
-                "uncertainty, and a table.")
+    description="Draws shares as bars with their uncertainty, and a table: a chart for each result, or "
+                "several results together, grouped by end member or stacked.")
 
 
 # ------------------------------------------------------------------- Table view
