@@ -1,0 +1,150 @@
+{
+ "layers": [
+  {
+   "id": "hazard",
+   "title": "Combined debris-flow hazard",
+   "description": "Likelihood and volume added together and ranked low, moderate or high (USGS). This is the one to read first: where would a debris flow both happen and be big?",
+   "field": "hazard_class",
+   "colors": {
+    "1": "#fdd49e",
+    "2": "#fc8d59",
+    "3": "#b30000"
+   },
+   "legend": [
+    {
+     "color": "#fdd49e",
+     "label": "Low"
+    },
+    {
+     "color": "#fc8d59",
+     "label": "Moderate"
+    },
+    {
+     "color": "#b30000",
+     "label": "High"
+    }
+   ]
+  },
+  {
+   "id": "likelihood",
+   "title": "Likelihood of a debris flow",
+   "description": "Modelled chance that a basin produces a debris flow in the design storm. Steep slopes, high burn severity and erodible soils all push it up.",
+   "field": "likelihood_class",
+   "colors": {
+    "1": "#fef0d9",
+    "2": "#fdcc8a",
+    "3": "#fc8d59",
+    "4": "#e34a33",
+    "5": "#b30000"
+   },
+   "legend": [
+    {
+     "color": "#fef0d9",
+     "label": "0\u201320%"
+    },
+    {
+     "color": "#fdcc8a",
+     "label": "20\u201340%"
+    },
+    {
+     "color": "#fc8d59",
+     "label": "40\u201360%"
+    },
+    {
+     "color": "#e34a33",
+     "label": "60\u201380%"
+    },
+    {
+     "color": "#b30000",
+     "label": "80\u2013100%"
+    }
+   ]
+  },
+  {
+   "id": "volume",
+   "title": "Predicted volume",
+   "description": "How much material a debris flow would carry out of the basin, in cubic meters. Big volumes are what fill culverts and reach roads.",
+   "field": "volume_class",
+   "colors": {
+    "1": "#eff3ff",
+    "2": "#bdd7e7",
+    "3": "#6baed6",
+    "4": "#2171b5"
+   },
+   "legend": [
+    {
+     "color": "#eff3ff",
+     "label": "under 1,000 m\u00b3"
+    },
+    {
+     "color": "#bdd7e7",
+     "label": "1,000\u201310,000 m\u00b3"
+    },
+    {
+     "color": "#6baed6",
+     "label": "10,000\u2013100,000 m\u00b3"
+    },
+    {
+     "color": "#2171b5",
+     "label": "over 100,000 m\u00b3"
+    }
+   ]
+  }
+ ],
+ "labels": {
+  "hazard": {
+   "1": "Low",
+   "2": "Moderate",
+   "3": "High"
+  },
+  "likelihood": {
+   "1": "0\u201320%",
+   "2": "20\u201340%",
+   "3": "40\u201360%",
+   "4": "60\u201380%",
+   "5": "80\u2013100%"
+  },
+  "volume": {
+   "1": "under 1,000 m\u00b3",
+   "2": "1,000\u201310,000 m\u00b3",
+   "3": "10,000\u2013100,000 m\u00b3",
+   "4": "over 100,000 m\u00b3"
+  }
+ },
+ "storm": {
+  "intensity_mmh": 15.2,
+  "label": "5-year storm"
+ },
+ "severity": [
+  {
+   "class": 1,
+   "name": "Unburned to low",
+   "color": "#4c9846",
+   "acres": 80895
+  },
+  {
+   "class": 2,
+   "name": "Low",
+   "color": "#7fffd4",
+   "acres": 123063
+  },
+  {
+   "class": 3,
+   "name": "Moderate",
+   "color": "#ffff00",
+   "acres": 40942
+  },
+  {
+   "class": 4,
+   "name": "High",
+   "color": "#ff0000",
+   "acres": 29013
+  },
+  {
+   "class": 5,
+   "name": "Increased greenness",
+   "color": "#7fff00",
+   "acres": 4735
+  }
+ ]
+}
